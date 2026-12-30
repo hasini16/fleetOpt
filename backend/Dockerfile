@@ -1,0 +1,29 @@
+# Multi-stage slim Dockerfile shared by FastAPI API and Celery solver worker
+FROM python:3.11-slim AS builder
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
+
+WORKDIR /build
+RUN apt-get update && apt-get install -y --no-install-recommends gcc libpq-dev && rm -rf /var/lib/apt/lists/*
+COPY pyproject.toml ./
+RUN pip install --prefix=/install .
+
+FROM python:3.11-slim AS runtime
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends libpq5 && rm -rf /var/lib/apt/lists/* \
+    && useradd --create-home --shell /bin/bash fleetopt
+
+COPY --from=builder /install /usr/local
+COPY . .
+
+RUN chown -R fleetopt:fleetopt /app
+USER fleetopt
+
+EXPOSE 8000
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

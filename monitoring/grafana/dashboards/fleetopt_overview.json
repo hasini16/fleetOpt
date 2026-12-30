@@ -1,0 +1,61 @@
+{
+  "title": "FleetOpt Engine Overview",
+  "uid": "fleetopt-overview",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Active Solver Jobs",
+      "gridPos": { "h": 5, "w": 6, "x": 0, "y": 0 },
+      "targets": [{ "expr": "fleetopt_active_solver_jobs" }]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Runs Submitted",
+      "gridPos": { "h": 5, "w": 6, "x": 6, "y": 0 },
+      "targets": [{ "expr": "sum(fleetopt_runs_submitted_total)" }]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Distance Cache Hits",
+      "gridPos": { "h": 5, "w": 6, "x": 12, "y": 0 },
+      "targets": [{ "expr": "fleetopt_distance_cache_hits_total" }]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Constraint Violations Caught",
+      "gridPos": { "h": 5, "w": 6, "x": 18, "y": 0 },
+      "targets": [{ "expr": "sum(fleetopt_constraint_violations_caught_total)" }]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Solver Duration (p95 seconds)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 5 },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(fleetopt_solver_duration_seconds_bucket[5m])) by (le, solver_strategy))",
+          "legendFormat": "{{solver_strategy}}"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Runs Completed by Status",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 5 },
+      "targets": [
+        {
+          "expr": "sum(rate(fleetopt_runs_completed_total[5m])) by (status)",
+          "legendFormat": "{{status}}"
+        }
+      ]
+    }
+  ]
+}

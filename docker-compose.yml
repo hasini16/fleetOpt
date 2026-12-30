@@ -1,0 +1,107 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: fleetopt-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-fleetopt}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fleetopt}
+      POSTGRES_DB: ${POSTGRES_DB:-fleetopt}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-fleetopt} -d ${POSTGRES_DB:-fleetopt}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: fleetopt-redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  migrate:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      SYNC_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-fleetopt}:${POSTGRES_PASSWORD:-fleetopt}@postgres:5432/${POSTGRES_DB:-fleetopt}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-fleetopt}:${POSTGRES_PASSWORD:-fleetopt}@postgres:5432/${POSTGRES_DB:-fleetopt}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: fleetopt-api
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-fleetopt}:${POSTGRES_PASSWORD:-fleetopt}@postgres:5432/${POSTGRES_DB:-fleetopt}
+      SYNC_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-fleetopt}:${POSTGRES_PASSWORD:-fleetopt}@postgres:5432/${POSTGRES_DB:-fleetopt}
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/1
+      CELERY_RESULT_BACKEND: redis://redis:6379/2
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-dev-secret-change-in-production}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+    ports:
+      - "8000:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: fleetopt-worker
+    command: ["celery", "-A", "app.workers.celery_app", "worker", "--loglevel=info", "--concurrency=2"]
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-fleetopt}:${POSTGRES_PASSWORD:-fleetopt}@postgres:5432/${POSTGRES_DB:-fleetopt}
+      SYNC_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-fleetopt}:${POSTGRES_PASSWORD:-fleetopt}@postgres:5432/${POSTGRES_DB:-fleetopt}
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/1
+      CELERY_RESULT_BACKEND: redis://redis:6379/2
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    container_name: fleetopt-prometheus
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+    depends_on:
+      - api
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    container_name: fleetopt-grafana
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-fleetopt}
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+
+volumes:
+  pgdata:
